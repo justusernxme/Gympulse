@@ -2,7 +2,7 @@
 // GymPulse — Persistent State Store & Double Progression Engine
 // ============================================================================
 
-import { WORKOUT_PLANS, getWorkoutById, MUSCLE_GROUPS } from './data.js';
+import { WORKOUT_PLANS, getWorkoutById, MUSCLE_GROUPS } from './data.js?v=7';
 
 const STORAGE_KEY = 'gympulse_state_v1';
 
@@ -356,9 +356,31 @@ export function getWorkoutLastCompleted(workoutId) {
   return found || null;
 }
 
+function getLastNonDeloadEntry(exId) {
+  const sorted = [...state.history]
+    .filter((s) => !s.deload)
+    .sort((a, b) => new Date(b.completedAt) - new Date(a.completedAt));
+  for (const session of sorted) {
+    const found = (session.exercises || []).find((e) => e.exerciseId === exId);
+    if (found && Array.isArray(found.sets) && found.sets.length > 0) {
+      return found;
+    }
+  }
+  return null;
+}
+
 export function getPlannedSetCount(ex) {
   const savedCount = state.exerciseDefaults?.[ex.id]?.setCount;
-  const base = Number.isInteger(savedCount) && savedCount >= 1 ? savedCount : ex.sets;
+  const lastEntry = getLastNonDeloadEntry(ex.id);
+  const lastCount = lastEntry?.sets?.length;
+
+  let base = ex.sets;
+  if (Number.isInteger(savedCount) && savedCount >= 1) {
+    base = savedCount;
+  } else if (Number.isInteger(lastCount) && lastCount >= 1) {
+    base = lastCount;
+  }
+
   if (state.settings.deloadMode) {
     return Math.max(1, Math.round(base * 0.6));
   }
@@ -394,12 +416,15 @@ export function startWorkoutSession(workoutId) {
 
   const exercises = workout.exercises.map((ex) => {
     const saved = state.exerciseDefaults?.[ex.id];
+    const lastNonDeload = getLastNonDeloadEntry(ex.id);
     const last = getLatestExerciseLog(ex.id);
-    const prevSets = last ? last.entry.sets.filter((s) => s.done) : (ex.baseline || []);
+    const prevSets = lastNonDeload?.sets?.length
+      ? lastNonDeload.sets
+      : (last ? last.entry.sets.filter((s) => s.done) : (ex.baseline || []));
 
     const baseCount = saved?.setCount && saved.setCount >= 1
       ? saved.setCount
-      : ex.sets;
+      : (lastNonDeload?.sets?.length || ex.sets);
 
     // Deload drops working sets by ~40% (minimum 1 set) without overwriting saved defaults
     const targetCount = deload ? Math.max(1, Math.round(baseCount * 0.6)) : baseCount;
@@ -725,7 +750,9 @@ export function importBackupJson(jsonText) {
   state = {
     ...createDefaultState(),
     ...parsed,
-    settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) }
+    settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
+    hiddenTags: parsed.hiddenTags || {},
+    exerciseDefaults: parsed.exerciseDefaults || {}
   };
   saveState();
   return state;

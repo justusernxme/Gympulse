@@ -9,7 +9,7 @@ import {
   MUSCLE_GROUPS,
   getAllWorkouts,
   getWorkoutById
-} from './data.js';
+} from './data.js?v=7';
 
 import {
   getState,
@@ -47,7 +47,7 @@ import {
   exportBackupJson,
   importBackupJson,
   resetAllData
-} from './store.js';
+} from './store.js?v=7';
 
 import {
   playTick,
@@ -58,7 +58,7 @@ import {
   playCheckHaptic,
   requestWakeLock,
   releaseWakeLock
-} from './audio.js';
+} from './audio.js?v=7';
 
 // ---------- UI Local State ----------
 let currentTab = 'today'; // 'today' | 'progress' | 'guide' | 'workout'
@@ -1911,6 +1911,7 @@ function renderGuide() {
       <span>📱</span>
       <div><strong>Install on Phone:</strong> On iPhone Safari tap <em>Share → Add to Home Screen</em>. On Android Chrome tap <em>Menu → Install App</em>. Works 100% offline!</div>
     </div>
+    <div class="history-date" style="text-align:center;padding:6px 0 4px;">GymPulse v7 • Auto-saves sets &amp; reps</div>
   `;
 
   bindHIITButtons();
@@ -2032,9 +2033,17 @@ function init() {
     e.target.value = '';
   });
 
-  // Register offline Service Worker
+  // Register offline Service Worker & check for updates immediately
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=7').then((reg) => {
+      reg.update().catch(() => {});
+    }).catch(() => {});
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!sessionStorage.getItem('gympulse_reloaded_v7')) {
+        sessionStorage.setItem('gympulse_reloaded_v7', '1');
+        location.reload();
+      }
+    });
   }
 
   startElapsedTicker();
