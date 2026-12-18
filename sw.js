@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gympulse-v5';
+const CACHE_NAME = 'gympulse-v6';
 const ASSETS = [
   './',
   './index.html',
@@ -29,29 +29,21 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// Network-first so online refreshes always pick up the newest version,
+// while offline gym use falls back seamlessly to the cached copy.
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) {
-        fetch(event.request)
-          .then((res) => {
-            if (res && res.status === 200) {
-              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, res.clone()));
-            }
-          })
-          .catch(() => {});
-        return cached;
-      }
-      return fetch(event.request)
-        .then((res) => {
-          if (res && res.status === 200 && event.request.url.startsWith(self.location.origin)) {
-            const clone = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-          }
-          return res;
-        })
-        .catch(() => caches.match('./index.html'));
-    })
+    fetch(event.request)
+      .then((res) => {
+        if (res && res.status === 200 && event.request.url.startsWith(self.location.origin)) {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        }
+        return res;
+      })
+      .catch(() =>
+        caches.match(event.request).then((cached) => cached || caches.match('./index.html'))
+      )
   );
 });

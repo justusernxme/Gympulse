@@ -65,7 +65,8 @@ function createDefaultState() {
     history: buildBaselineSeed(),
     activeSession: null,
     notes: {},
-    hiddenTags: {}
+    hiddenTags: {},
+    exerciseDefaults: {}
   };
 }
 
@@ -80,7 +81,8 @@ function loadState() {
       ...createDefaultState(),
       ...parsed,
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
-      hiddenTags: parsed.hiddenTags || {}
+      hiddenTags: parsed.hiddenTags || {},
+      exerciseDefaults: parsed.exerciseDefaults || {}
     };
   } catch {
     return createDefaultState();
@@ -354,6 +356,57 @@ export function getWorkoutLastCompleted(workoutId) {
   return found || null;
 }
 
+function getLastNonDeloadEntry(exId) {
+  const sorted = [...state.history]
+    .filter((s) => !s.deload)
+    .sort((a, b) => new Date(b.completedAt) - new Date(a.completedAt));
+  for (const session of sorted) {
+    const found = (session.exercises || []).find((e) => e.exerciseId === exId);
+    if (found && Array.isArray(found.sets) && found.sets.length > 0) {
+      return found;
+    }
+  }
+  return null;
+}
+
+export function getPlannedSetCount(ex) {
+  const savedCount = state.exerciseDefaults?.[ex.id]?.setCount;
+  const lastEntry = getLastNonDeloadEntry(ex.id);
+  const lastCount = lastEntry?.sets?.length;
+
+  let base = ex.sets;
+  if (Number.isInteger(savedCount) && savedCount >= 1) {
+    base = savedCount;
+  } else if (Number.isInteger(lastCount) && lastCount >= 1) {
+    base = lastCount;
+  }
+
+  if (state.settings.deloadMode) {
+    return Math.max(1, Math.round(base * 0.6));
+  }
+  return base;
+}
+
+function persistExerciseDefaults(exId, sets) {
+  if (state.activeSession?.deload) return;
+  if (!state.exerciseDefaults) state.exerciseDefaults = {};
+  state.exerciseDefaults[exId] = {
+    setCount: sets.length,
+    sets: sets.map((s) => {
+      const clean = { weight: s.weight ?? 0, rir: s.rir ?? 1 };
+      if (s.repsR !== undefined) {
+        clean.repsR = s.repsR;
+        clean.repsL = s.repsL;
+      } else if (s.holdSec !== undefined) {
+        clean.holdSec = s.holdSec;
+      } else {
+        clean.reps = s.reps ?? 0;
+      }
+      return clean;
+    })
+  };
+}
+
 // ---------- Active Session Lifecycle ----------
 export function startWorkoutSession(workoutId) {
   const workout = getWorkoutById(workoutId);
@@ -362,19 +415,29 @@ export function startWorkoutSession(workoutId) {
   const deload = state.settings.deloadMode;
 
   const exercises = workout.exercises.map((ex) => {
+    const saved = state.exerciseDefaults?.[ex.id];
+    const lastNonDeload = getLastNonDeloadEntry(ex.id);
     const last = getLatestExerciseLog(ex.id);
-    const prevSets = last ? last.entry.sets.filter((s) => s.done) : (ex.baseline || []);
+    const prevSets = lastNonDeload?.sets?.length
+      ? lastNonDeload.sets
+      : (last ? last.entry.sets.filter((s) => s.done) : (ex.baseline || []));
 
-    // Deload drops working sets by ~40% (minimum 1-2 sets)
-    let targetCount = ex.sets;
-    if (deload) {
-      targetCount = Math.max(1, Math.round(ex.sets * 0.6));
-    }
+    const baseCount = saved?.setCount && saved.setCount >= 1
+      ? saved.setCount
+      : (lastNonDeload?.sets?.length || ex.sets);
 
+    // Deload drops working sets by ~40% (minimum 1 set) without overwriting saved defaults
+    const targetCount = deload ? Math.max(1, Math.round(baseCount * 0.6)) : baseCount;
+
+    const savedSets = Array.isArray(saved?.sets) ? saved.sets : [];
     const sets = [];
     for (let i = 0; i < targetCount; i++) {
-      const prev = prevSets[i] || prevSets[prevSets.length - 1] || {};
-      const rirVal = deload ? 3 : (ex.defaultRir ?? 1);
+      const prev = savedSets[i]
+        || prevSets[i]
+        || savedSets[savedSets.length - 1]
+        || prevSets[prevSets.length - 1]
+        || {};
+      const rirVal = deload ? 3 : (prev.rir ?? ex.defaultRir ?? 1);
 
       if (ex.type === 'unilateral') {
         sets.push({
@@ -447,6 +510,17 @@ export function updateActiveSet(exId, setIdx, patch) {
   const ex = state.activeSession.exercises.find((e) => e.exerciseId === exId);
   if (!ex || !ex.sets[setIdx]) return;
   ex.sets[setIdx] = { ...ex.sets[setIdx], ...patch };
+  // Automatically remember updated reps, weights, RIR, and hold times for next week
+  if (
+    'weight' in patch ||
+    'reps' in patch ||
+    'repsR' in patch ||
+    'repsL' in patch ||
+    'holdSec' in patch ||
+    'rir' in patch
+  ) {
+    persistExerciseDefaults(exId, ex.sets);
+  }
   saveState();
 }
 
@@ -456,7 +530,9 @@ export function addSetToActive(exId) {
   if (!ex) return;
   const last = ex.sets[ex.sets.length - 1] || { weight: 0, reps: 10, rir: 1 };
   ex.sets.push({ ...last, done: false });
+  persistExerciseDefaults(exId, ex.sets);
   saveState();
+  return ex.sets.length;
 }
 
 export function removeSetFromActive(exId, setIdx) {
@@ -464,7 +540,9 @@ export function removeSetFromActive(exId, setIdx) {
   const ex = state.activeSession.exercises.find((e) => e.exerciseId === exId);
   if (!ex || ex.sets.length <= 1) return;
   ex.sets.splice(setIdx, 1);
+  persistExerciseDefaults(exId, ex.sets);
   saveState();
+  return ex.sets.length;
 }
 
 export function toggleActiveSwap(exId) {
@@ -640,6 +718,13 @@ export function finishActiveSession() {
     exercises
   };
 
+  // Sync final set counts & reps to defaults for next week (skipped during deload)
+  if (!sess.deload) {
+    for (const e of exercises) {
+      persistExerciseDefaults(e.exerciseId, e.sets);
+    }
+  }
+
   state.history.push(record);
   state.activeSession = null;
   saveState();
@@ -665,7 +750,9 @@ export function importBackupJson(jsonText) {
   state = {
     ...createDefaultState(),
     ...parsed,
-    settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) }
+    settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
+    hiddenTags: parsed.hiddenTags || {},
+    exerciseDefaults: parsed.exerciseDefaults || {}
   };
   saveState();
   return state;

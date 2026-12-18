@@ -30,6 +30,7 @@ import {
   getWeeklyMuscleSets,
   getRecommendedNextWorkout,
   getWorkoutLastCompleted,
+  getPlannedSetCount,
   startWorkoutSession,
   discardActiveSession,
   updateActiveSet,
@@ -709,9 +710,7 @@ function renderToday() {
   const next = getRecommendedNextWorkout(mode);
   const readyAll = getAllProgressionReady();
   const weekStats = getWeeklyMuscleSets();
-  const totalSetsNext = next.exercises.reduce((acc, e) => {
-    return acc + (st.settings.deloadMode ? Math.max(1, Math.round(e.sets * 0.6)) : e.sets);
-  }, 0);
+  const totalSetsNext = next.exercises.reduce((acc, e) => acc + getPlannedSetCount(e), 0);
   const nextReadyCount = next.exercises.filter((e) => evaluateProgression(e).status === 'ready').length;
 
   let activeBannerHtml = '';
@@ -755,7 +754,7 @@ function renderToday() {
 
   const dayCardsHtml = plans.map((w) => {
     const last = getWorkoutLastCompleted(w.id);
-    const setSum = w.exercises.reduce((a, e) => a + (st.settings.deloadMode ? Math.max(1, Math.round(e.sets * 0.6)) : e.sets), 0);
+    const setSum = w.exercises.reduce((a, e) => a + getPlannedSetCount(e), 0);
     const readyCount = w.exercises.filter((e) => evaluateProgression(e).status === 'ready').length;
     const hasSwap = w.exercises.some((e) => e.tag === 'Plateau Fix' && !isExerciseTagHidden(e.id));
     const hasUni = w.exercises.some((e) => e.type === 'unilateral' || e.type === 'bw-unilateral');
@@ -914,7 +913,7 @@ function openWorkoutPreview(workoutId) {
   const st = getState();
   const rows = w.exercises.map((ex) => {
     const ev = evaluateProgression(ex);
-    const setCount = st.settings.deloadMode ? Math.max(1, Math.round(ex.sets * 0.6)) : ex.sets;
+    const setCount = getPlannedSetCount(ex);
     return `
       <div class="preview-row">
         <div>
@@ -1340,7 +1339,11 @@ function bindWorkoutEvents(workout) {
 
   document.querySelectorAll('[data-add-set]').forEach((b) => {
     b.onclick = () => {
-      addSetToActive(b.dataset.addSet);
+      const count = addSetToActive(b.dataset.addSet);
+      if (count) {
+        const isDeload = getState().activeSession?.deload;
+        showToast(isDeload ? `${count} sets (this deload session)` : `${count} sets saved for next week`);
+      }
       renderWorkout();
     };
   });
@@ -1359,7 +1362,11 @@ function bindWorkoutEvents(workout) {
     b.onclick = () => {
       const ae = getState().activeSession.exercises.find((e) => e.exerciseId === b.dataset.remSet);
       if (ae && ae.sets.length > 1) {
-        removeSetFromActive(b.dataset.remSet, ae.sets.length - 1);
+        const count = removeSetFromActive(b.dataset.remSet, ae.sets.length - 1);
+        if (count) {
+          const isDeload = getState().activeSession?.deload;
+          showToast(isDeload ? `${count} sets (this deload session)` : `${count} sets saved for next week`);
+        }
         renderWorkout();
       }
     };
