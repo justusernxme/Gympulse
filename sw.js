@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gympulse-v4';
+const CACHE_NAME = 'gympulse-v5';
 const ASSETS = [
   './',
   './index.html',
