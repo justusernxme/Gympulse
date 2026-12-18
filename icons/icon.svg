@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#131c2b"/>
+      <stop offset="100%" stop-color="#0a0e13"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#60a5fa"/>
+      <stop offset="55%" stop-color="#4f8cff"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect x="18" y="18" width="476" height="476" rx="96" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="4"/>
+  <!-- Stylized Dumbbell + Pulse Wave -->
+  <g fill="url(#accent)">
+    <rect x="86" y="188" width="38" height="136" rx="16"/>
+    <rect x="134" y="152" width="46" height="208" rx="18"/>
+    <rect x="332" y="152" width="46" height="208" rx="18"/>
+    <rect x="388" y="188" width="38" height="136" rx="16"/>
+    <rect x="180" y="236" width="152" height="40" rx="10" opacity="0.28"/>
+  </g>
+  <path d="M168 256 L204 256 L226 196 L256 322 L286 218 L308 256 L344 256"
+        fill="none" stroke="#f8fafc" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
